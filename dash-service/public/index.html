@@ -1410,9 +1410,9 @@ function pct(a, b) { return b > 0 ? Math.round((a / b) * 100) : 0; }
 
 async function renderConversion() {
   $('#main').innerHTML = '<div class="pagehead"><h2>Konverzný lievik</h2></div><div class="muted">načítavam…</div>';
-  let d, survey;
+  let d, survey, feedback;
   try {
-    [d, survey] = await Promise.all([api('/api/dash/conversion'), api('/api/dash/paywall-exit-survey')]);
+    [d, survey, feedback] = await Promise.all([api('/api/dash/conversion'), api('/api/dash/paywall-exit-survey'), api('/api/dash/test-feedback')]);
   }
   catch (e) { $('#main').innerHTML = `<div class="pagehead"><h2>Konverzný lievik</h2></div><div class="err">Chyba: ${e.message}</div>`; return; }
 
@@ -1451,6 +1451,10 @@ async function renderConversion() {
     <div class="table-wrap" style="margin-top:1.25rem;padding:1rem">
       <h3 style="margin-top:0">Registrácie podľa mesiaca</h3>
       ${monthRows || '<div class="muted">Žiadne dáta.</div>'}
+    </div>
+    <div class="table-wrap" style="margin-top:1.25rem;padding:1rem">
+      <h3 style="margin-top:0">Užitočnosť testov (👍/👎 po dokončení)</h3>
+      <div class="muted">${feedback.total ? `👍 ${feedback.up} / 👎 ${feedback.down} (${pct(feedback.up, feedback.total)}% pozitívne)` : 'Zatiaľ žiadne odpovede.'}</div>
     </div>
     <div class="table-wrap" style="margin-top:1.25rem;padding:1rem">
       <h3 style="margin-top:0">Prečo nekupujú (prieskum pri zatvorení paywallu)</h3>

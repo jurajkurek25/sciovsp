@@ -564,6 +564,38 @@ app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async
         }
         break;
       }
+      case 'checkout.session.expired': {
+        // Niekto začal Premium/Elite checkout, ale nedokončil ho (karta
+        // zlyhala, zavrel stránku, rozmyslel si to...) -- Stripe session
+        // vyprší po 24h. Pošli osobný follow-up email, nie viac než raz
+        // za 3 dni na ten istý email (aby sme nespamovali pri
+        // opakovaných pokusoch).
+        const expiredSession = event.data.object;
+        if (expiredSession.metadata?.type === 'premium_checkout' && expiredSession.customer) {
+          try {
+            const expiredCustomer = await stripe.customers.retrieve(expiredSession.customer);
+            const custEmail = expiredCustomer.email;
+            if (custEmail) {
+              const { data: u } = await supabase.from('users').select('checkout_abandoned_email_sent_at, is_premium').eq('email', custEmail).maybeSingle();
+              const alreadyPremium = u?.is_premium;
+              const lastSent = u?.checkout_abandoned_email_sent_at ? new Date(u.checkout_abandoned_email_sent_at).getTime() : 0;
+              if (!alreadyPremium && Date.now() - lastSent > 3 * 24 * 60 * 60 * 1000) {
+                const { sendMail } = require('./mailer');
+                const unsubToken = await getOrCreateUnsubscribeToken(custEmail);
+                const html = fillWebinarTemplate(loadWebinarEmailTemplate('checkout-abandoned.html'), {
+                  UNSUBSCRIBE: APP_URL + '/api/account/unsubscribe?token=' + unsubToken
+                });
+                await sendMail({ to: custEmail, subject: 'Nestalo sa niečo pri platbe?', html });
+                await supabase.from('users').update({ checkout_abandoned_email_sent_at: new Date().toISOString() }).eq('email', custEmail);
+                console.log('📧 Abandoned checkout follow-up:', custEmail);
+              }
+            }
+          } catch (e) {
+            console.error('Abandoned checkout follow-up error:', e.message);
+          }
+        }
+        break;
+      }
       case 'customer.subscription.deleted':
       case 'customer.subscription.paused': {
         const sub = event.data.object;
@@ -952,7 +984,7 @@ app.post('/api/stripe/checkout', rateLimit, async (req, res) => {
       cancel_url: APP_URL + '/?cancelled=1',
       locale: 'sk',
       allow_promotion_codes: true,
-      metadata: { partner_ref: isPartnerRef ? cleanCode : null }
+      metadata: { partner_ref: isPartnerRef ? cleanCode : null, type: 'premium_checkout', plan: plan || 'premium' }
     });
     res.json({ url: session.url });
   } catch(err) {
@@ -2754,6 +2786,23 @@ app.post('/api/trial/verify-phone', rateLimit, async (req, res) => {
     );
     await supabase.from('users').update({ phone_verified: true }).eq('email', email);
     res.json({ unlocked: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Mikro-anketa po teste (👍/👎) -- vnímaná hodnota testu nezávisle od
+// toho, či si niekto kúpi Premium.
+app.post('/api/test-feedback', rateLimit, async (req, res) => {
+  const { email, rating, mode } = req.body;
+  if (rating !== 'up' && rating !== 'down') return res.status(400).json({ error: 'Neplatné hodnotenie.' });
+  try {
+    await supabase.from('test_feedback').insert({
+      email: email ? String(email).slice(0, 200) : null,
+      rating,
+      mode: mode ? String(mode).slice(0, 60) : null
+    });
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

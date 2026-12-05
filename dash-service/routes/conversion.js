@@ -39,6 +39,14 @@ router.get('/api/dash/conversion', requireDashAuth, async (req, res) => {
   res.json(computeFunnel(users || []));
 });
 
+router.get('/api/dash/test-feedback', requireDashAuth, async (req, res) => {
+  const { data: rows, error } = await mainDb.from('test_feedback').select('rating');
+  if (error) return res.status(500).json({ error: error.message });
+  const up = (rows || []).filter(r => r.rating === 'up').length;
+  const down = (rows || []).filter(r => r.rating === 'down').length;
+  res.json({ up, down, total: up + down });
+});
+
 router.get('/api/dash/paywall-exit-survey', requireDashAuth, async (req, res) => {
   const { data: rows, error } = await mainDb.from('paywall_exit_survey')
     .select('email, paywall_type, reason_code, reason_text, created_at')
