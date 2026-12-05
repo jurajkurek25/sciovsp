@@ -2005,8 +2005,15 @@ app.post('/api/generate-full-test', rateLimit, async (req, res) => {
     if (!trialUser) return res.status(404).json({ error: 'Používateľ nenájdený.' });
     if (!trialUser.is_premium) {
       const FREE_TESTS = 3;
-      if (!trialUser.phone_verified && trialUser.trial_count === 0) {
-        return res.status(403).json({ error: 'Over si telefónne číslo pred prvým testom.', needsPhoneVerification: true });
+      // Prvý bezplatný test ide bez telefónneho overenia -- appka ho
+      // všade sľubuje ako "zadarmo", a vynucovanie telefónu ešte pred
+      // prvou skutočnou hodnotou (predtým: trial_count === 0) spôsobilo,
+      // že 0 zo zaregistrovaných používateľov sa cez tento krok vôbec
+      // dostalo -- nikto si nikdy nespravil ani jeden test. Telefón sa
+      // teraz pýta až pred druhým testom, čím stále bráni zneužitiu
+      // opakovaného čerpania cez viac účtov.
+      if (!trialUser.phone_verified && trialUser.trial_count >= 1) {
+        return res.status(403).json({ error: 'Over si telefónne číslo pre ďalší test.', needsPhoneVerification: true });
       }
       if (trialUser.trial_count >= FREE_TESTS) {
         return res.status(403).json({ error: 'Bezplatné testy si už vyčerpal/a. Pre ďalšie testy potrebuješ Premium alebo Elite.' });
@@ -2670,12 +2677,16 @@ app.post('/api/trial/check', rateLimit, async (req, res) => {
 
     const FREE_TESTS = 3;
 
-    if (!user.phone_verified && user.trial_count === 0) {
-      // Sprísnené: telefón sa overuje VŽDY pri prvom teste nového účtu,
-      // nie až keď systém deteguje podozrivú zhodu s iným účtom (pôvodné
-      // risk-based správanie). Signály sa naďalej zaznamenávajú -- /api/trial/verify-phone
-      // nižšie ešte stále kontroluje, či rovnaké telefónne číslo nebolo
-      // prvýkrát použité na INÝ email, a reuse odmietne.
+    if (!user.phone_verified && user.trial_count >= 1) {
+      // Telefón sa overuje až pred DRUHÝM testom, nie pred prvým --
+      // vynucovanie hneď pri prvom teste (trial_count === 0) zablokovalo
+      // úplne každého nového používateľa ešte predtým, než appka stihla
+      // ukázať čo i len jednu otázku (0 z 22 registrovaných sa dostalo
+      // ďalej). Prvý test teda ide zadarmo bez telefónu, presne ako
+      // appka všade sľubuje; signály sa naďalej zaznamenávajú --
+      // /api/trial/verify-phone nižšie ešte stále kontroluje, či rovnaké
+      // telefónne číslo nebolo prvýkrát použité na INÝ email, a reuse
+      // odmietne.
       const signals = [['email_norm', normalizeEmailForAbuseCheck(email)]];
       if (deviceFingerprint) signals.push(['device', String(deviceFingerprint).slice(0, 200)]);
       for (const [type, value] of signals) {
