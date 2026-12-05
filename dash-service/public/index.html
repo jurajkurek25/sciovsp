@@ -1410,8 +1410,10 @@ function pct(a, b) { return b > 0 ? Math.round((a / b) * 100) : 0; }
 
 async function renderConversion() {
   $('#main').innerHTML = '<div class="pagehead"><h2>Konverzný lievik</h2></div><div class="muted">načítavam…</div>';
-  let d;
-  try { d = await api('/api/dash/conversion'); }
+  let d, survey;
+  try {
+    [d, survey] = await Promise.all([api('/api/dash/conversion'), api('/api/dash/paywall-exit-survey')]);
+  }
   catch (e) { $('#main').innerHTML = `<div class="pagehead"><h2>Konverzný lievik</h2></div><div class="err">Chyba: ${e.message}</div>`; return; }
 
   const stage = (label, value, base) => `
@@ -1449,8 +1451,30 @@ async function renderConversion() {
     <div class="table-wrap" style="margin-top:1.25rem;padding:1rem">
       <h3 style="margin-top:0">Registrácie podľa mesiaca</h3>
       ${monthRows || '<div class="muted">Žiadne dáta.</div>'}
+    </div>
+    <div class="table-wrap" style="margin-top:1.25rem;padding:1rem">
+      <h3 style="margin-top:0">Prečo nekupujú (prieskum pri zatvorení paywallu)</h3>
+      <div class="muted" style="margin-bottom:.75rem">Celkovo ${survey.total} odpovedí.</div>
+      ${survey.byReason.length ? survey.byReason.map(([code, n]) => `
+        <div style="display:flex;align-items:center;gap:.6rem;margin:.25rem 0">
+          <div style="width:160px;font-size:.82rem">${PAYWALL_REASON_LABELS[code] || code}</div>
+          <div style="flex:1;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden">
+            <div style="width:${pct(n, survey.byReason[0][1])}%;background:var(--volt);height:14px"></div>
+          </div>
+          <div style="width:30px;text-align:right;font-size:.78rem">${n}</div>
+        </div>`).join('') : '<div class="muted">Zatiaľ žiadne odpovede.</div>'}
+      ${survey.recent.filter(r => r.reason_code === 'other' && r.reason_text).length ? `
+        <h4 style="margin:1.25rem 0 .5rem">Voľné odpovede ("iný dôvod")</h4>
+        <table><tbody>${survey.recent.filter(r => r.reason_code === 'other' && r.reason_text).map(r => `
+          <tr><td class="muted" style="width:140px;white-space:nowrap">${new Date(r.created_at).toLocaleDateString('sk-SK')}</td><td>${(r.reason_text || '').replace(/</g, '&lt;')}</td></tr>`).join('')}</tbody></table>` : ''}
     </div>`;
 }
+const PAYWALL_REASON_LABELS = {
+  price: 'Cena je privysoká',
+  unsure_value: 'Nie som si istý, že to pomôže',
+  want_more_free: 'Chce viac bezplatných testov',
+  other: 'Iný dôvod'
+};
 
 async function renderUsers() {
   const html = `

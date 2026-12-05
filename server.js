@@ -2759,6 +2759,25 @@ app.post('/api/trial/verify-phone', rateLimit, async (req, res) => {
   }
 });
 
+// Krátky 1-otázkový prieskum "prečo teraz nekupuješ" zobrazený pri
+// zatvorení paywallu bez kúpy (žiadne prihlásenie nevyžadované, aby
+// mohli odpovedať aj anonymní návštevníci).
+app.post('/api/paywall/exit-survey', rateLimit, async (req, res) => {
+  const { email, paywallType, reasonCode, reasonText } = req.body;
+  if (!reasonCode) return res.status(400).json({ error: 'Chýba dôvod.' });
+  try {
+    await supabase.from('paywall_exit_survey').insert({
+      email: email ? String(email).slice(0, 200) : null,
+      paywall_type: paywallType ? String(paywallType).slice(0, 40) : null,
+      reason_code: String(reasonCode).slice(0, 60),
+      reason_text: reasonText ? String(reasonText).slice(0, 500) : null
+    });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ════════════════════════════════════════════════════════════════
 //  REFERRAL SYSTÉM — VSP Tréner
 //  Oba dostanú +14 dní Premiumu po úspešnej platbe prilákaného.
