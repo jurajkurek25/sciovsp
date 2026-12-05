@@ -87,6 +87,7 @@ app.use(require('./routes/maintenance'));
 app.use(require('./routes/reviews'));
 app.use(require('./routes/community'));
 app.use(require('./routes/users'));
+app.use(require('./routes/conversion'));
 app.use(require('./routes/sutaz-applications'));
 app.use(require('./routes/sutaz-draw'));
 

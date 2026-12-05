@@ -157,6 +157,7 @@ textarea{width:100%;min-height:110px;padding:.7rem;background:var(--black3);bord
     <a class="navlink" data-page="webinar">Webinár — kontakty</a>
     <a class="navlink" data-page="community">Komunita</a>
     <a class="navlink" data-page="users">Používatelia (zákaz appky)</a>
+    <a class="navlink" data-page="conversion">Konverzie (prečo nekupujú)</a>
     <a class="navlink" data-page="recommendations">Odporúčame (affiliate)</a>
     <a class="navlink" data-page="payouts">Výplaty (PAY by square)</a>
     <a class="navlink" data-page="instructorpayouts">Výplaty inštruktorov</a>
@@ -254,7 +255,7 @@ function showApp() {
 }
 
 // ─────────────────────────── ROUTER ───────────────────────────
-const PAGES = { overview: renderOverview, trends: renderTrends, academy: renderAcademy, courses: renderCourses, blog: renderBlog, houseads: renderHouseAds, giftcards: renderGiftcards, giftcardsales: renderGiftCardSales, payouts: renderPayouts, instructorpayouts: renderInstructorPayouts, discountcodes: renderDiscountCodes, instructors: renderInstructors, bugs: renderBugs, advisor: renderAdvisor, aiops: renderAiops, webinar: renderWebinar, community: renderCommunity, users: renderUsers, recommendations: renderRecommendations, sutazApplications: renderSutazApplications };
+const PAGES = { overview: renderOverview, trends: renderTrends, academy: renderAcademy, courses: renderCourses, blog: renderBlog, houseads: renderHouseAds, giftcards: renderGiftcards, giftcardsales: renderGiftCardSales, payouts: renderPayouts, instructorpayouts: renderInstructorPayouts, discountcodes: renderDiscountCodes, instructors: renderInstructors, bugs: renderBugs, advisor: renderAdvisor, aiops: renderAiops, webinar: renderWebinar, community: renderCommunity, users: renderUsers, conversion: renderConversion, recommendations: renderRecommendations, sutazApplications: renderSutazApplications };
 
 $$('.navlink[data-page]').forEach(a => a.addEventListener('click', () => { navigate(a.dataset.page); closeMobileNav(); }));
 
@@ -1403,6 +1404,52 @@ async function communityRevokeAccess() {
   if (!email) { msg.textContent = 'Zadaj email.'; return; }
   try { await api(`/api/dash/community/users/${encodeURIComponent(email)}/revoke-access`, { method: 'POST' }); msg.textContent = 'Prístup odobraný: ' + email; }
   catch (e) { msg.textContent = 'Chyba.'; }
+}
+
+function pct(a, b) { return b > 0 ? Math.round((a / b) * 100) : 0; }
+
+async function renderConversion() {
+  $('#main').innerHTML = '<div class="pagehead"><h2>Konverzný lievik</h2></div><div class="muted">načítavam…</div>';
+  let d;
+  try { d = await api('/api/dash/conversion'); }
+  catch (e) { $('#main').innerHTML = `<div class="pagehead"><h2>Konverzný lievik</h2></div><div class="err">Chyba: ${e.message}</div>`; return; }
+
+  const stage = (label, value, base) => `
+    <div class="card">
+      <h3>${label}</h3>
+      <div class="num">${value}</div>
+      <div class="muted" style="font-size:.78rem">${base != null ? pct(value, base) + '% z predošlého kroku' : ''}</div>
+    </div>`;
+
+  const maxMonth = Math.max(1, ...d.byMonth.map(([, n]) => n));
+  const monthRows = d.byMonth.map(([m, n]) => `
+    <div style="display:flex;align-items:center;gap:.6rem;margin:.25rem 0">
+      <div class="muted" style="width:70px;font-size:.78rem">${m}</div>
+      <div style="flex:1;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden">
+        <div style="width:${pct(n, maxMonth)}%;background:var(--volt);height:14px"></div>
+      </div>
+      <div style="width:36px;text-align:right;font-size:.78rem">${n}</div>
+    </div>`).join('');
+
+  $('#main').innerHTML = `
+    <div class="pagehead"><h2>Konverzný lievik</h2><button class="btn secondary" onclick="navigate('conversion')">Obnoviť</button></div>
+    <div class="muted" style="margin-bottom:1rem">Cesta: registrácia → skúška zadarmo → vyčerpanie limitu → checkout → platba. Percento je vždy voči predošlému kroku.</div>
+    <div class="grid">
+      ${stage('Registrovaní', d.total, null)}
+      ${stage('Vyskúšali ≥1 test', d.tried, d.total)}
+      ${stage('Vyčerpali limit (3)', d.exhausted, d.tried)}
+      ${stage('Začali checkout', d.startedCheckout, d.exhausted)}
+      ${stage('Checkout bez platby', d.checkoutNoPay, d.startedCheckout)}
+      ${stage('Niekedy zaplatili', d.everPaid, d.startedCheckout)}
+      ${stage('Aktuálne platiaci', d.currentlyPremium, d.everPaid)}
+      ${stage('Zabanovaní', d.banned, null)}
+      ${stage('Odhlásení z emailov', d.optedOut, d.total)}
+      ${stage('Overený telefón', d.phoneVerified, d.total)}
+    </div>
+    <div class="table-wrap" style="margin-top:1.25rem;padding:1rem">
+      <h3 style="margin-top:0">Registrácie podľa mesiaca</h3>
+      ${monthRows || '<div class="muted">Žiadne dáta.</div>'}
+    </div>`;
 }
 
 async function renderUsers() {
